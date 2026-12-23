@@ -1,22 +1,25 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { getMembers, createRound, analyzeScoreImage, getRounds, deleteRound, updateRoundInfo } from "@/lib/actions";
+import { createRound, analyzeScoreImage, deleteRound, updateRoundInfo } from "@/lib/actions";
 import { motion, AnimatePresence } from "framer-motion";
-import { Calendar as CalendarIcon, MapPin, Save, Loader2, PlusCircle, Camera, Sparkles, Trash2, History, X, Edit2 } from "lucide-react";
+import { Calendar as CalendarIcon, MapPin, Save, Loader2, PlusCircle, Camera, Sparkles, Trash2, History, X, Edit2, MessageSquarePlus, MessageSquare, RefreshCw } from "lucide-react";
 
 export default function RoundManager() {
     const [members, setMembers] = useState<any[]>([]);
     const [rounds, setRounds] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [analyzing, setAnalyzing] = useState(false);
     const [analyzingStatus, setAnalyzingStatus] = useState("");
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [course, setCourse] = useState("");
+    const [comment, setComment] = useState("");
+    const [showCommentInput, setShowCommentInput] = useState(false);
     const [scores, setScores] = useState<Record<string, { memberId?: string, name: string, score: string, frontScore?: number | null, backScore?: number | null }>>({});
     const [selectedRound, setSelectedRound] = useState<any>(null);
     const [isEditing, setIsEditing] = useState(false);
-    const [editRoundData, setEditRoundData] = useState<any>({ date: "", course: "", scores: [] });
+    const [editRoundData, setEditRoundData] = useState<any>({ date: "", course: "", comment: "", scores: [] });
 
     useEffect(() => {
         loadData();
@@ -34,6 +37,7 @@ export default function RoundManager() {
             setEditRoundData({
                 date: dateString,
                 course: selectedRound.course,
+                comment: selectedRound.comment || "",
                 scores: (selectedRound.scores || []).map((s: any) => ({
                     scoreId: s.id,
                     memberName: s.member?.name || "알 수 없음",
@@ -47,34 +51,42 @@ export default function RoundManager() {
 
     async function loadData() {
         setLoading(true);
-        const [membersData, roundsData] = await Promise.all([
-            getMembers(),
-            getRounds()
-        ]);
-        setMembers(membersData);
-        setRounds(roundsData);
+        setLoadError(null);
+        try {
+            const res = await fetch("/api/admin/data", { cache: "no-store" });
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            const { members: membersData, rounds: roundsData } = await res.json();
+            setMembers(membersData || []);
+            setRounds(roundsData || []);
 
-        // Find Park Cheong-san
-        const park = membersData.find((m: any) => m.name === "박청산");
+            // Find Park Cheong-san
+            const park = (membersData || []).find((m: any) => m.name === "박청산");
 
-        // Initialize scores with exactly 4 slots as requested
-        const initialScores: Record<string, any> = {};
+            // Initialize scores with exactly 4 slots as requested
+            const initialScores: Record<string, any> = {};
 
-        // Slot 1: Park Cheong-san (if exists)
-        if (park) {
-            initialScores[park.id] = { memberId: park.id, name: park.name, score: "", frontScore: null, backScore: null };
-        } else {
-            // Fallback if Park is not in DB for some reason, but we'll use a placeholder
-            initialScores["default-park"] = { name: "박청산", score: "", frontScore: null, backScore: null };
+            // Slot 1: Park Cheong-san (if exists)
+            if (park) {
+                initialScores[park.id] = { memberId: park.id, name: park.name, score: "", frontScore: null, backScore: null };
+            } else {
+                // Fallback if Park is not in DB for some reason, but we'll use a placeholder
+                initialScores["default-park"] = { name: "박청산", score: "", frontScore: null, backScore: null };
+            }
+
+            // Slots 2-4: Empty placeholders
+            for (let i = 1; i <= 3; i++) {
+                initialScores[`placeholder-${i}`] = { name: "", score: "", frontScore: null, backScore: null };
+            }
+
+            setScores(initialScores);
+        } catch (error) {
+            console.error("Failed to load admin data:", error);
+            setLoadError("데이터를 불러오는 중 오류가 발생했습니다. 네트워크 상태를 확인 후 다시 시도해 주세요.");
+        } finally {
+            setLoading(false);
         }
-
-        // Slots 2-4: Empty placeholders
-        for (let i = 1; i <= 3; i++) {
-            initialScores[`placeholder-${i}`] = { name: "", score: "", frontScore: null, backScore: null };
-        }
-
-        setScores(initialScores);
-        setLoading(false);
     }
 
     function handleOpenDetails(round: any) {
@@ -99,7 +111,8 @@ export default function RoundManager() {
                     score: parseInt(s.score),
                     frontScore: s.frontScore ? parseInt(s.frontScore) : null,
                     backScore: s.backScore ? parseInt(s.backScore) : null
-                }))
+                })),
+                editRoundData.comment
             );
             alert("라운딩 정보가 수정되었습니다!");
             setIsEditing(false);
@@ -238,9 +251,11 @@ export default function RoundManager() {
 
         setLoading(true);
         try {
-            await createRound(new Date(date), course, scoresData);
+            await createRound(new Date(date), course, scoresData, comment);
             alert("라운딩 기록이 저장되었습니다! 신규 회원은 자동으로 등록되었습니다.");
             setCourse("");
+            setComment("");
+            setShowCommentInput(false);
             await loadData();
         } catch (error) {
             console.error(error);
@@ -266,6 +281,18 @@ export default function RoundManager() {
 
     return (
         <div className="space-y-8">
+            {loadError && (
+                <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-sm text-red-300">{loadError}</p>
+                    <button
+                        onClick={loadData}
+                        className="flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-semibold transition-colors shrink-0"
+                    >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>다시 시도</span>
+                    </button>
+                </div>
+            )}
             <section className="premium-card">
                 <div className="flex justify-between items-center mb-6">
                     <h2 className="text-xl font-bold gold-text-gradient flex items-center">
@@ -456,7 +483,49 @@ export default function RoundManager() {
                         <PlusCircle className="w-6 h-6 mb-2 opacity-50 group-hover:opacity-100" />
                         <span className="text-xs font-medium">멤버 추가</span>
                     </button>
+
+                    {/* Add Comment Button */}
+                    <button
+                        type="button"
+                        onClick={() => setShowCommentInput((prev) => !prev)}
+                        className={`border-2 border-dashed rounded-xl p-3 flex flex-col items-center justify-center transition-all group min-h-[100px] ${
+                            showCommentInput || comment.trim()
+                                ? "border-[#c5a059]/60 bg-[#c5a059]/10 text-[#c5a059]"
+                                : "border-[#c5a059]/20 text-gray-500 hover:border-[#c5a059]/40 hover:text-[#c5a059]"
+                        }`}
+                    >
+                        <MessageSquarePlus className={`w-6 h-6 mb-2 ${showCommentInput || comment.trim() ? "opacity-100" : "opacity-50 group-hover:opacity-100"}`} />
+                        <span className="text-xs font-medium">
+                            {comment.trim() ? "Comment 입력됨" : "Comment 추가"}
+                        </span>
+                    </button>
                 </div>
+
+                {/* Round Comment (Review) Input */}
+                {(showCommentInput || comment.trim() !== "") && (
+                    <div className="mb-8 bg-black/40 border border-[#c5a059]/30 rounded-xl p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-sm font-medium text-[#c5a059] flex items-center space-x-2">
+                                <MessageSquare className="w-4 h-4" />
+                                <span>라운딩 복기 (Comment)</span>
+                            </label>
+                            <button
+                                type="button"
+                                onClick={() => setShowCommentInput(false)}
+                                className="text-xs text-gray-500 hover:text-gray-300"
+                            >
+                                접기
+                            </button>
+                        </div>
+                        <textarea
+                            rows={3}
+                            placeholder="예: 버디 2개 (3번, 14번홀), 드라이버 샷감 좋았음, 후반 퍼팅 보완 필요..."
+                            value={comment}
+                            onChange={(e) => setComment(e.target.value)}
+                            className="w-full bg-black/50 border border-[#c5a059]/20 rounded-xl px-4 py-3 text-sm text-white focus:border-[#c5a059] outline-none transition-all resize-y placeholder:text-gray-600"
+                        />
+                    </div>
+                )}
 
                 <button
                     onClick={handleSaveRound}
@@ -500,6 +569,12 @@ export default function RoundManager() {
                                             {new Date(round.date).toLocaleDateString()}
                                         </div>
                                         <p className="font-bold text-white uppercase tracking-tight">{round.course}</p>
+                                        {round.comment && (
+                                            <p className="text-xs text-[#dfc18d]/80 mt-1 flex items-center line-clamp-1">
+                                                <MessageSquare className="w-3 h-3 mr-1 shrink-0 text-[#c5a059]" />
+                                                <span className="truncate max-w-[260px] sm:max-w-[420px]">{round.comment}</span>
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                                 <div className="flex items-center space-x-4 shrink-0 sm:self-auto self-end">
@@ -652,6 +727,20 @@ export default function RoundManager() {
                                         </table>
                                     </div>
 
+                                    <div className="space-y-1">
+                                        <label className="text-xs text-[#c5a059] flex items-center space-x-1">
+                                            <MessageSquare className="w-3.5 h-3.5" />
+                                            <span>라운딩 복기 (Comment)</span>
+                                        </label>
+                                        <textarea
+                                            rows={3}
+                                            placeholder="버디 개수, 그날의 복기 내용을 입력하세요..."
+                                            value={editRoundData.comment || ""}
+                                            onChange={(e) => setEditRoundData({ ...editRoundData, comment: e.target.value })}
+                                            className="w-full bg-black/50 border border-[#c5a059]/30 rounded-lg px-3 py-2 text-sm text-white focus:border-[#c5a059] outline-none resize-y placeholder:text-gray-600"
+                                        />
+                                    </div>
+
                                     <div className="flex space-x-3">
                                         <button onClick={() => setIsEditing(false)} className="flex-1 py-3 rounded-xl border border-gray-600 text-gray-400 hover:text-white transition-all">취소</button>
                                         <button onClick={handleUpdateRound} className="flex-1 btn-gold py-3">저장하기</button>
@@ -691,6 +780,18 @@ export default function RoundManager() {
                                             </tbody>
                                         </table>
                                     </div>
+
+                                    {selectedRound.comment && (
+                                        <div className="mt-5 bg-[#c5a059]/5 border border-[#c5a059]/25 rounded-xl p-4">
+                                            <p className="text-xs font-bold text-[#c5a059] mb-1.5 flex items-center">
+                                                <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+                                                라운딩 복기 (Comment)
+                                            </p>
+                                            <p className="text-sm text-gray-200 whitespace-pre-wrap leading-relaxed">
+                                                {selectedRound.comment}
+                                            </p>
+                                        </div>
+                                    )}
 
                                     <button
                                         onClick={() => setSelectedRound(null)}

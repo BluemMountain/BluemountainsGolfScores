@@ -23,6 +23,7 @@ model Round {
   roundNumber Int?
   date        DateTime
   course      String
+  comment     String?
   scores      Score[]
   createdAt   DateTime @default(now())
 }

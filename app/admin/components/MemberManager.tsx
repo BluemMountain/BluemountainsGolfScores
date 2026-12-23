@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { getMembers, createMember, deleteMember, updateMember } from "@/lib/actions";
+import { createMember, deleteMember, updateMember } from "@/lib/actions";
 import { motion, AnimatePresence } from "framer-motion";
-import { UserPlus, Loader2, Trash2, Edit2, Check, X } from "lucide-react";
+import { UserPlus, Loader2, Trash2, Edit2, Check, X, RefreshCw } from "lucide-react";
 
 export default function MemberManager() {
     const [members, setMembers] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [name, setName] = useState("");
     const [handicap, setHandicap] = useState("0.0");
     const [note, setNote] = useState("");
@@ -20,9 +21,19 @@ export default function MemberManager() {
     }, []);
 
     async function loadMembers() {
-        const data = await getMembers();
-        setMembers(data);
-        setLoading(false);
+        setLoading(true);
+        setLoadError(null);
+        try {
+            const res = await fetch("/api/admin/data", { cache: "no-store" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const { members: data } = await res.json();
+            setMembers(data || []);
+        } catch (error) {
+            console.error("Failed to load members:", error);
+            setLoadError("회원 목록을 불러오지 못했습니다. 다시 시도해 주세요.");
+        } finally {
+            setLoading(false);
+        }
     }
 
     async function handleAddMember(e: React.FormEvent) {
@@ -30,11 +41,17 @@ export default function MemberManager() {
         if (!name) return;
 
         setLoading(true);
-        await createMember(name, "MEMBER", parseFloat(handicap), note);
-        setName("");
-        setHandicap("0.0");
-        setNote("");
-        await loadMembers();
+        try {
+            await createMember(name, "MEMBER", parseFloat(handicap), note);
+            setName("");
+            setHandicap("0.0");
+            setNote("");
+            await loadMembers();
+        } catch (error) {
+            console.error(error);
+            alert("회원 등록 중 오류가 발생했습니다.");
+            setLoading(false);
+        }
     }
 
     async function handleDeleteMember(id: string, name: string) {
@@ -67,6 +84,18 @@ export default function MemberManager() {
 
     return (
         <div className="space-y-8">
+            {loadError && (
+                <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-sm text-red-300">{loadError}</p>
+                    <button
+                        onClick={loadMembers}
+                        className="flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-semibold transition-colors shrink-0"
+                    >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>다시 시도</span>
+                    </button>
+                </div>
+            )}
             <section className="premium-card">
                 <h2 className="text-xl font-bold gold-text-gradient mb-6 flex items-center">
                     <UserPlus className="mr-2 w-5 h-5 text-[#c5a059]" />

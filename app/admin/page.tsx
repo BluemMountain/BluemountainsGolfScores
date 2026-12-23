@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { PlusCircle, UserPlus, Settings, LayoutDashboard } from "lucide-react";
@@ -18,9 +16,13 @@ export default function AdminPage() {
     const ADMIN_PASSWORD = "0112450313";
 
     useEffect(() => {
-        const authStatus = sessionStorage.getItem("admin_authenticated");
-        if (authStatus === "true") {
-            setIsAuthenticated(true);
+        try {
+            const authStatus = sessionStorage.getItem("admin_authenticated");
+            if (authStatus === "true") {
+                setIsAuthenticated(true);
+            }
+        } catch {
+            // Ignore storage access errors in restricted mobile environments
         }
     }, []);
 
@@ -28,7 +30,11 @@ export default function AdminPage() {
         e.preventDefault();
         if (password === ADMIN_PASSWORD) {
             setIsAuthenticated(true);
-            sessionStorage.setItem("admin_authenticated", "true");
+            try {
+                sessionStorage.setItem("admin_authenticated", "true");
+            } catch {
+                // Ignore storage write errors
+            }
             setError(false);
         } else {
             setError(true);

@@ -187,13 +187,18 @@ export async function updateRoundInfo(
     roundId: string,
     date: Date,
     course: string,
-    scores: { scoreId: string; score: number; frontScore?: number | null; backScore?: number | null }[]
+    scores: { scoreId: string; score: number; frontScore?: number | null; backScore?: number | null }[],
+    comment?: string | null
 ) {
     try {
         // 1. Update Round metadata
         await prisma.round.update({
             where: { id: roundId },
-            data: { date, course }
+            data: {
+                date,
+                course,
+                ...(comment !== undefined ? { comment: comment?.trim() || null } : {}),
+            }
         });
 
         // 2. Update individual scores and identify affected members
@@ -229,7 +234,8 @@ export async function updateRoundInfo(
 export async function createRound(
     date: Date,
     course: string,
-    scoresData: { memberId?: string; name?: string; score: number; frontScore?: number | null; backScore?: number | null }[]
+    scoresData: { memberId?: string; name?: string; score: number; frontScore?: number | null; backScore?: number | null }[],
+    comment?: string | null
 ) {
     // Process scores and create/find members if needed
     const finalizedScores = await Promise.all(
@@ -266,6 +272,7 @@ export async function createRound(
         data: {
             date,
             course,
+            comment: comment?.trim() || null,
             scores: {
                 create: validScores,
             },

@@ -1,23 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-export const dynamic = "force-dynamic";
-
-import { getRounds } from "@/lib/actions";
 import { motion } from "framer-motion";
-import { Calendar, MapPin, ChevronLeft, Trophy } from "lucide-react";
+import { Calendar, MapPin, ChevronLeft, Trophy, MessageSquare, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
 export default function RoundsPage() {
     const [rounds, setRounds] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
 
-    useEffect(() => {
-        async function loadRounds() {
-            const data = await getRounds();
-            setRounds(data);
+    async function loadRounds() {
+        setLoading(true);
+        setLoadError(null);
+        try {
+            const res = await fetch("/api/admin/data", { cache: "no-store" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const { rounds: data } = await res.json();
+            setRounds(data || []);
+        } catch (error) {
+            console.error("Failed to load rounds:", error);
+            setLoadError("라운딩 기록을 불러오는 중 오류가 발생했습니다.");
+        } finally {
             setLoading(false);
         }
+    }
+
+    useEffect(() => {
         loadRounds();
     }, []);
 
@@ -37,6 +46,17 @@ export default function RoundsPage() {
                 {loading ? (
                     <div className="flex justify-center py-20">
                         <div className="w-8 h-8 border-2 border-[#c5a059] border-t-transparent rounded-full animate-spin"></div>
+                    </div>
+                ) : loadError ? (
+                    <div className="premium-card text-center py-16 space-y-4">
+                        <p className="text-red-300 text-sm">{loadError}</p>
+                        <button
+                            onClick={loadRounds}
+                            className="btn-gold inline-flex items-center space-x-2 text-sm"
+                        >
+                            <RefreshCw className="w-4 h-4" />
+                            <span>다시 시도</span>
+                        </button>
                     </div>
                 ) : rounds.length === 0 ? (
                     <div className="premium-card text-center py-20">
@@ -76,6 +96,12 @@ export default function RoundsPage() {
                                             <MapPin className="w-5 h-5 mr-2 text-[#c5a059]" />
                                             {round.course}
                                         </h3>
+                                        {round.comment && (
+                                            <p className="text-sm text-[#dfc18d]/90 bg-[#c5a059]/10 border border-[#c5a059]/20 rounded-lg px-3 py-2 flex items-start whitespace-pre-wrap">
+                                                <MessageSquare className="w-4 h-4 mr-2 mt-0.5 shrink-0 text-[#c5a059]" />
+                                                <span>{round.comment}</span>
+                                            </p>
+                                        )}
                                     </div>
 
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
